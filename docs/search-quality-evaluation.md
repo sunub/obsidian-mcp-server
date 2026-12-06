@@ -754,6 +754,45 @@ npx tsx scripts/eval/search-quality.ts --vault <복사본> --strip-prefix --only
 - **결론: 사전 등록한 마진(전체 −0.05, semantic 층 −0.08)에서 비열등성이 입증되지 않았다.** 전체 하한이 마진을 0.001 넘지 못했고 semantic 층 하한이 −0.107이다. 임베딩 경로는 유지하고, ANN 인덱스만 제거하는 기존 권장을 그대로 둔다.
 - 한계: 에이전트는 Sonnet 5.5 하나이고, 정답 후보 풀이 하이브리드 결과로 만들어졌을 수 있으며, 부분집합 69개라 전체 분포의 효과가 아니다. 사람이 쓰는 의미 격차 질의 40개 없이는 "임베딩 제거" 판정이 나올 수 없다.
 
+### 4.19 소규모 vault에서 ANN(IVF-PQ) 인덱스 생성 중단과 테이블 압축 (2026-12-06)
+
+4.10에서 `nprobes`를 파티션 수로 올린 뒤 ANN은 정확 검색과 같은 결과를 내면서 색인마다 전체 재학습 비용만 남겼다. 그래서 행 수가 기준 미만이면 인덱스를 만들지 않고, 이미 있으면 `listIndices`/`dropIndex`로 지운다. `INDEX_VERSION`은 올리지 않았다. 기준은 `ANN_MIN_ROWS = 200_000`이다.
+
+- 판정 기준은 "인덱스 없는 정확 검색(limit 30, 384차원 cosine) p95가 50ms 이하인 가장 큰 행 수"로 먼저 고정했고 바꾸지 않았다.
+- 첫 측정은 합성 벡터였는데, 합성 데이터는 fragment 1개라 실측과 달라 폐기했다(합성 10,000행 p50 1.7ms, 실제 vault 5,958행 11.8ms).
+- 재측정은 `scripts/eval/ann-threshold.ts`로 했다. 실제 vault 행(벡터·payload 전체)을 복제해 id만 바꿔 키우고, 질의는 실제 행 벡터 50개를 썼다.
+- 원인은 fragment 수다. 실제 vault 테이블은 5,958행이 fragment 380개(fragment당 약 16행)로 쪼개져 있었다. 증분 upsert가 fragment를 계속 쪼갰고 압축하는 곳이 없었으며, ANN 인덱스가 이 비용을 가려 왔다.
+
+| 행 수 | single-write p50 | single-write p95 |
+| ---: | ---: | ---: |
+| 10,000 | 2.3ms | 3.0ms |
+| 25,000 | 3.8ms | 4.5ms |
+| 50,000 | 6.0ms | 7.0ms |
+| 100,000 | 10.4ms | 11.7ms |
+| 200,000 | 19.5ms | 20.8ms |
+
+| 행 수 | fragmented fragment 수 | p50 | p95 |
+| ---: | ---: | ---: | ---: |
+| 10,000 | 625 | 15.2ms | 17.1ms |
+| 25,000 | 1,563 | 32.0ms | 34.7ms |
+| 50,000 | 3,126 | 61.0ms | 63.3ms |
+
+- fragmented는 50,000행에서 이미 예산을 넘어 100,000 이상은 재지 않았다. 지연은 행 수보다 fragment 수가 지배한다.
+- 그래서 `finalizeIndexing`(이전 이름 `createVectorIndex`)이 인덱스 판단 전에 `Table.optimize()`로 테이블을 압축한다. 색인이 끝날 때마다 호출되는 지점이고 `writeSemaphore` 안에서 돈다. 이름은 압축을 포함하게 되어 바꿨다.
+- 오래된 버전 정리 옵션(`cleanupOlderThan`)은 기본값(7일)을 쓴다. reindex CLI가 서버와 동시에 돌 수 있어서 다른 프로세스가 읽는 버전 파일을 지우지 않기 위해서다.
+- 압축 실패는 검색 정확도에 영향이 없다. 두 핸들이 동시에 `optimize`하면 한쪽이 `Retryable commit conflict`로 실패하고 데이터는 그대로였다. 그래서 실패는 로그만 남기고 인덱스 판단을 계속한다.
+- 압축 후 운영 상태는 single-write에 가깝다. 판정 기준을 single-write에 적용하면 200,000행 p95가 20.8ms라 `ANN_MIN_ROWS = 200_000`을 유지한다. 압축이 없었다면 fragmented 표 기준으로 25,000이 되었을 것이다.
+- 압축 전후(`tmp-obsidian-vault`, 5,958 청크, `golden167`, 같은 날 같은 스크립트):
+
+| | fragment | `vectorDB.search` p50 / p95 (limit 30, n=150) | `baseline_rrf` MRR@10 |
+| --- | ---: | ---: | ---: |
+| ANN 인덱스 있음(변경 전) | 380 | 5.1ms / 8.4ms | 0.862 |
+| 인덱스 없음, 압축 전 | 380 | 11.1ms / 16.1ms | 0.862 |
+| 인덱스 없음, 압축 후 | 1 | 2.3ms / 3.7ms | 0.862 |
+
+- `baseline_rrf`, `keyword_only`, `dense_only` 전체 표는 변경 전후 바이트 단위로 같다.
+- 후속 과제: `optimize()`는 기본 7일보다 오래된 버전 파일만 지운다. 인덱스를 지운 직후나 압축 직후의 이전 버전 파일(이 vault의 `_indices/` 1.1MB 등)은 7일 동안 남는다. 더 빨리 지우려면 다른 프로세스가 없다는 보장이 필요해서 이번 범위에서 다루지 않았다.
+
 ## 5. 진행 순서
 
 1. [x] 질의 30~50개와 정답 문서 작성 (`eval/search/queries.jsonl`, `.gitignore`에 추가)

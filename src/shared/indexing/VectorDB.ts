@@ -1,6 +1,6 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import type { Connection } from "@lancedb/lancedb";
+import type { Connection, Table } from "@lancedb/lancedb";
 import { connect, Index } from "@lancedb/lancedb";
 import { Semaphore } from "@shared/async/semaphore.js";
 import { debugLogger } from "@shared/logger/debugLogger.js";
@@ -10,6 +10,8 @@ import state from "@/config.js";
 export const INDEX_VERSION = 11;
 
 const VECTOR_DIM = 384;
+
+const ANN_MIN_ROWS = 200_000;
 
 function partitionCountFor(rowCount: number): number {
 	return Math.max(2, Math.floor(Math.sqrt(rowCount)));
@@ -265,7 +267,7 @@ export class VectorDB {
 		return true;
 	}
 
-	async createVectorIndex() {
+	async finalizeIndexing() {
 		await this.writeSemaphore.acquire();
 		try {
 			const table = await this.getTable();
@@ -273,11 +275,11 @@ export class VectorDB {
 				return;
 			}
 
+			await this.compact(table);
+
 			const rowCount = await table.countRows();
-			if (rowCount < 256) {
-				console.error(
-					`[VectorDB] Skipping index creation: only ${rowCount} rows (need 256+)`,
-				);
+			if (rowCount < ANN_MIN_ROWS) {
+				await this.dropVectorIndexes(table);
 				return;
 			}
 
@@ -295,6 +297,29 @@ export class VectorDB {
 			);
 		} finally {
 			this.writeSemaphore.release();
+		}
+	}
+
+	private async compact(table: Table): Promise<void> {
+		try {
+			const { compaction } = await table.optimize();
+			debugLogger.info(
+				`[VectorDB] Compacted ${compaction.fragmentsRemoved} fragments into ${compaction.fragmentsAdded}.`,
+			);
+		} catch (error) {
+			debugLogger.error("[VectorDB] Table compaction failed:", error);
+		}
+	}
+
+	private async dropVectorIndexes(table: Table): Promise<void> {
+		const indices = await table.listIndices();
+		for (const index of indices) {
+			if (index.columns.includes("vector")) {
+				await table.dropIndex(index.name);
+				debugLogger.info(
+					`[VectorDB] Dropped vector index ${index.name}: fewer than ${ANN_MIN_ROWS} rows.`,
+				);
+			}
 		}
 	}
 

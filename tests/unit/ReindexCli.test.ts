@@ -57,7 +57,7 @@ describe("reindex CLI command", () => {
 			.mockResolvedValue(undefined);
 		const indexAllSpy = vi.spyOn(ragIndexer, "indexAll").mockResolvedValue(4);
 		const createIndexSpy = vi
-			.spyOn(vectorDB, "createVectorIndex")
+			.spyOn(vectorDB, "finalizeIndexing")
 			.mockResolvedValue(undefined);
 		const shutdownSpy = vi
 			.spyOn(ragIndexer, "shutdown")
@@ -86,7 +86,7 @@ describe("reindex CLI command", () => {
 		vi.spyOn(vectorDB, "checkAndMigrateIfNeeded").mockResolvedValue(true);
 		const indexAllSpy = vi.spyOn(ragIndexer, "indexAll").mockResolvedValue(3);
 		const createIndexSpy = vi
-			.spyOn(vectorDB, "createVectorIndex")
+			.spyOn(vectorDB, "finalizeIndexing")
 			.mockResolvedValue(undefined);
 		vi.spyOn(ragIndexer, "shutdown").mockResolvedValue(undefined);
 
@@ -122,7 +122,7 @@ describe("reindex CLI command", () => {
 			.spyOn(ragIndexer, "indexFiles")
 			.mockResolvedValue(1);
 		const createIndexSpy = vi
-			.spyOn(vectorDB, "createVectorIndex")
+			.spyOn(vectorDB, "finalizeIndexing")
 			.mockResolvedValue(undefined);
 		vi.spyOn(ragIndexer, "shutdown").mockResolvedValue(undefined);
 
@@ -151,7 +151,7 @@ describe("reindex CLI command", () => {
 		vi.spyOn(vectorDB, "checkAndMigrateIfNeeded").mockResolvedValue(false);
 		vi.spyOn(vectorDB, "getFileMtime").mockResolvedValue(noteMtime);
 		const indexFilesSpy = vi.spyOn(ragIndexer, "indexFiles");
-		const createIndexSpy = vi.spyOn(vectorDB, "createVectorIndex");
+		const createIndexSpy = vi.spyOn(vectorDB, "finalizeIndexing");
 		vi.spyOn(ragIndexer, "shutdown").mockResolvedValue(undefined);
 
 		const result = await reindex({ vaultPath: vaultDir });

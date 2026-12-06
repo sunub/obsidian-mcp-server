@@ -205,7 +205,7 @@ export class VaultManager {
 					throwIfAborted(signal);
 					await ragIndexer.processFile(filePath, undefined, { signal });
 				}
-				await vectorDB.createVectorIndex();
+				await vectorDB.finalizeIndexing();
 			} finally {
 				this.dbSemaphore.release();
 				ragIndexer.stopIndexing();
