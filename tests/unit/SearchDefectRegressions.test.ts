@@ -155,7 +155,7 @@ describe("Production search defect regressions", () => {
 			calls.push("indexAll");
 			return 0;
 		});
-		vi.spyOn(vectorDB, "createVectorIndex").mockImplementation(async () => {
+		vi.spyOn(vectorDB, "finalizeIndexing").mockImplementation(async () => {
 			calls.push("createIndex");
 		});
 		vi.spyOn(ragIndexer, "shutdown").mockResolvedValue(undefined);

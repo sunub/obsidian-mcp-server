@@ -98,7 +98,6 @@ if (!maybeTable) {
 	console.error("벡터 테이블이 없습니다. 먼저 색인하세요.");
 	process.exit(1);
 }
-// createVectorIndex는 자기 핸들로 커밋하므로, 재생성 후에는 테이블을 새로 열어야 새 인덱스가 보인다
 let table = maybeTable;
 const rowCount = await table.countRows();
 if (rowCount < 256) {
@@ -225,7 +224,7 @@ const results = new Map<string, Score[]>();
 for (const { n, r } of combos) results.set(`${n}/${r}`, []);
 
 for (let i = 1; i <= REBUILDS; i++) {
-	await vectorDB.createVectorIndex();
+	await vectorDB.finalizeIndexing();
 	table = (await vectorDB.getTable()) ?? table;
 	for (const { n, r } of combos) {
 		const score = await run({ exact: false, nprobes: n, refine: r }, exactIds);

@@ -77,7 +77,7 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
 				);
 				await vectorDB.resetIndex();
 				const indexedFiles = await ragIndexer.indexAll(options.vaultPath);
-				await vectorDB.createVectorIndex();
+				await vectorDB.finalizeIndexing();
 				console.error(
 					chalk.green(`완료: ${indexedFiles}개 문서를 강제 재색인했습니다.`),
 				);
@@ -97,7 +97,7 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
 					),
 				);
 				const indexedFiles = await ragIndexer.indexAll(options.vaultPath);
-				await vectorDB.createVectorIndex();
+				await vectorDB.finalizeIndexing();
 				console.error(
 					chalk.green(`완료: ${indexedFiles}개 문서를 재색인했습니다.`),
 				);
@@ -132,7 +132,7 @@ export async function reindex(options: ReindexOptions): Promise<ReindexResult> {
 				),
 			);
 			const indexedFiles = await ragIndexer.indexFiles(staleFiles);
-			await vectorDB.createVectorIndex();
+			await vectorDB.finalizeIndexing();
 			console.error(
 				chalk.green(`완료: ${indexedFiles}개 문서를 색인했습니다.`),
 			);

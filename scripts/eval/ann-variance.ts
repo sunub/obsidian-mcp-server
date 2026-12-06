@@ -263,9 +263,8 @@ const exactRuns: PerQuery[][] = [];
 
 for (let i = 1; i <= REBUILDS; i++) {
 	const t0 = performance.now();
-	await vectorDB.createVectorIndex(); // 운영과 같은 설정(IVF-PQ, √N 파티션)으로 다시 학습
+	await vectorDB.finalizeIndexing();
 	const buildMs = Math.round(performance.now() - t0);
-	// createVectorIndex는 자기 핸들로 커밋하므로 새로 열어서 점검한다
 	const indices = await ((await vectorDB.getTable()) ?? table).listIndices();
 
 	const ann = await evaluate(false);

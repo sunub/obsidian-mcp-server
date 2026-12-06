@@ -292,8 +292,7 @@ const evalCurves: number[][] = [];
 const calibCurves = new Map<Source, number[][]>();
 
 for (let b = 1; b <= REBUILDS; b++) {
-	await vectorDB.createVectorIndex();
-	// createVectorIndex 는 자기 핸들로 커밋하므로 새로 열어야 새 인덱스가 보인다
+	await vectorDB.finalizeIndexing();
 	table = (await vectorDB.getTable()) ?? table;
 	const evalCurve = await curve(evalQs, evalExact);
 	evalCurves.push(evalCurve);
