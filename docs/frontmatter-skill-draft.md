@@ -2,7 +2,7 @@
 
 3단계에서 블로그 글과 일반 노트 규칙을 나눌 때의 출발점이다.
 
-`generate_property`와 `create_document_with_properties`는 디스크에 아무 일도 하지 않고 지시문만 돌려주는 도구였다. 도구에서는 뺐고, 담고 있던 지시문을 여기에 그대로 보존한다. 실제로 frontmatter를 쓰는 `write_property`는 도구로 남아 있다.
+`generate_property`와 `create_document_with_properties`는 디스크에 아무 일도 하지 않고 지시문만 돌려주는 도구였다. 도구에서는 뺐고, 담고 있던 지시문을 여기에 보존한다. 없어진 `vault` 도구를 부르던 문구만 `vault_read`로 바꿨다. 실제로 frontmatter를 쓰는 `write_property`는 도구로 남아 있다.
 
 ## 1. `generate_property`
 
@@ -37,7 +37,7 @@ To apply generated properties to a file, call 'write_property' with the resultin
   "content_preview": "<본문 앞 300자>...",
   "instructions": {
     "purpose": "Generate or update the document's frontmatter properties based on its content.",
-    "usage": "Analyze the provided content_preview. If more detail is needed to generate accurate properties, you MUST call the 'vault' tool with action='read' to get the full document content.",
+    "usage": "Analyze the provided content_preview. If more detail is needed to generate accurate properties, you MUST call the 'vault_read' tool to get the full document content.",
     "content_type": "markdown",
     "overwrite": false,
     "output_format": "Return a JSON object with the following structure",

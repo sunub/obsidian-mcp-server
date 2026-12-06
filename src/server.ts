@@ -1,10 +1,10 @@
 import type { RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import type { ServerLifecycle } from "@shared/lifecycle/ServerLifecycle.js";
-import type { VaultToolDeps } from "@shared/vault-ops/types.js";
+import { getGlobalVaultManager } from "@shared/vault-manager/getVaultManager.js";
 import pkg from "../package.json" with { type: "json" };
 import state from "./config.js";
-import tools, { toolsWithDeps } from "./tools/index.js";
+import { type ToolDeps, toolsWithDeps } from "./tools/index.js";
 
 type ToolConfig = {
 	title?: string;
@@ -50,11 +50,10 @@ export default function createMcpServer(lifecycle: ServerLifecycle): McpServer {
 		return registerTool(name, config, wrappedCallback);
 	}) as typeof mcpServer.registerTool;
 
-	for (const tool of Object.values(tools)) {
-		tool.register(mcpServer);
-	}
-
-	const deps: VaultToolDeps = { vaultRoot: () => state.vaultPath };
+	const deps: ToolDeps = {
+		vaultRoot: () => state.vaultPath,
+		getVaultManager: getGlobalVaultManager,
+	};
 	for (const tool of toolsWithDeps) {
 		tool.register(mcpServer, deps);
 	}

@@ -4,9 +4,8 @@ import type {
 	ToolAnnotations,
 } from "@modelcontextprotocol/sdk/types.js";
 import { createToolError } from "@shared/mcp/createToolError.js";
-import { getGlobalVaultManager } from "@shared/vault-manager/getVaultManager.js";
+import type { VaultManagerDeps } from "@shared/vault-manager/types.js";
 import { VaultPathError } from "@shared/vault-manager/VaultPathError.js";
-import state from "@/config.js";
 import {
 	type ObsidianPropertyParams,
 	obsidianPropertyParamsSchema,
@@ -65,7 +64,7 @@ export const description = `
   - Environment Setup: The absolute path to the user's Obsidian Vault must be correctly set as an environment variable.
 `;
 
-export const register = (mcpServer: McpServer) => {
+export const register = (mcpServer: McpServer, deps: VaultManagerDeps) => {
 	mcpServer.registerTool(
 		name,
 		{
@@ -74,14 +73,15 @@ export const register = (mcpServer: McpServer) => {
 			inputSchema: obsidianPropertyParamsSchema.shape,
 			annotations: annotations,
 		},
-		execute,
+		(params) => execute(params, deps),
 	);
 };
 
 export const execute = async (
 	params: ObsidianPropertyParams,
+	deps: VaultManagerDeps,
 ): Promise<CallToolResult> => {
-	const vaultDirPath = state.vaultPath;
+	const vaultDirPath = deps.vaultRoot();
 	if (!vaultDirPath) {
 		return createToolError(
 			"VAULT_DIR_PATH is not set. Cannot write properties to file.",
@@ -91,7 +91,7 @@ export const execute = async (
 
 	let vaultManager = null;
 	try {
-		vaultManager = getGlobalVaultManager();
+		vaultManager = deps.getVaultManager();
 	} catch (e) {
 		return createToolError((e as Error).message);
 	}

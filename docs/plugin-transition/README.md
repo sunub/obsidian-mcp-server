@@ -24,6 +24,7 @@
 ## 3. 분리된 문서 목록
 
 - [mcp-core.md](./mcp-core.md): MCP로 남겨야 하는 기능, `src/tools/`·`src/server.ts` 리팩터링 대상, 미결 설계 포인트
+- [vault-decomposition.md](./vault-decomposition.md): 도구 분해 작업을 시작할 때 읽는 명세(시작 조건, 함정, 미결정 항목, 순서와 완료 조건)
 - [skills.md](./skills.md): Skill로 분리해야 하는 절차·판단 규칙(`vault-tidy`, `vault-frontmatter`)과 보류한 `vault-context`
 - [commands.md](./commands.md): `plugin/commands/`에 제공할 명시적 슬래시 커맨드 명세
 - [hooks-and-packaging.md](./hooks-and-packaging.md): Hook 사각지대 보강, 플러그인 배포·환경변수 설정, 표기 통일 및 잔여물 정리
@@ -31,5 +32,5 @@
 ## 4. 권장 진행 순서
 
 1. **1단계 플러그인 마감**: 커맨드, Hook 보강, `${VAULT_DIR_PATH}` 검증, `0.4.0` 배포를 끝냈습니다. 커맨드를 대화형 세션에서 실행해 확인한 기록은 없습니다
-2. **MCP/Skill 경계 정리**: `vault` 모놀리스 분해, 의존성 주입 통일. `collect_context`는 제거했고 `search`의 이어 받기는 정하지 않았습니다([검토 기록](../collect-context-review.md))
+2. **MCP/Skill 경계 정리**: `vault_search`, `vault_read`, `vault_stats` 독립 도구 분리, `list_all`·`collect_context`·`metrics` 제거, 의존성 주입 통일을 완료했습니다. `vault_search`의 이어 받기는 정하지 않았습니다([검토 기록](../collect-context-review.md))
 3. **2·3단계 진입**: `vault-frontmatter` Skill + 속성 조회 도구 구현

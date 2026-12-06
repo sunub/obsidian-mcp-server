@@ -186,6 +186,9 @@ describe("tidy_plan register", () => {
 		for (const tool of toolsWithDeps) {
 			tool.register({ registerTool } as unknown as McpServer, {
 				vaultRoot: () => "/vault",
+				getVaultManager: () => {
+					throw new Error("unused");
+				},
 			});
 		}
 

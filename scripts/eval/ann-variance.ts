@@ -152,7 +152,6 @@ function uniqueDocs(chunks: Chunk[]): string[] {
 	return out;
 }
 
-/** 키워드 순위와 벡터 순위를 RRF로 결합한다 (VaultManager.hybridSearch에서 리랭커를 뺀 경로) */
 function fuse(keyword: Doc[], semantic: Chunk[]): string[] {
 	const scores = new Map<string, number>();
 	keyword.forEach((doc, index) => {

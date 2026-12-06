@@ -23,22 +23,22 @@ MCP 서버는 **항상 동일하게 동작해야 하는 결정론적 손발과 �
 
 ---
 
-## 2. 분해 및 축소가 필요한 `vault` 도구 (`src/tools/vault/`)
+## 2. 분해 완료된 조회 도구 (`vault_search`, `vault_read`, `vault_stats`)
 
-현재 `vault` 도구 하나가 `obsidianContentActions` 4개와 파라미터 10개를 한 스키마에 묶고 있습니다(`src/tools/vault/params.ts`). 액션별로 성격이 달라 분해가 필요합니다.
+기존 단일 액션 라우터 모놀리스를 목적별 독립 도구로 분리하고, `list_all`과 레거시 압축·사용 기록(`metrics.ts`)을 제거했습니다.
 
-| 현재 action | 처분 | 변경 후 역할 |
+| 이전 action | 처분 | 변경 후 역할 |
 |---|---|---|
-| `search` | **독립 MCP 도구 유지** (`vault_search`) | 로컬 BM25(`Indexer`) + LanceDB 벡터 검색 + RRF 융합. 호스트 도구(`Grep`)가 대체 불가 |
-| `read` | **축소 유지** (`vault_read`) | 단순 원문 읽기는 호스트 `Read`와 중복. 파일명 해석, frontmatter 파싱, **backlinks 조회**에 집중 |
-| `collect_context` | **제거함** | 검색과 발췌가 `search`, `read`와 겹쳤습니다. 여러 노트를 종합할 때는 `search` 후 `read`합니다. 근거: [검토 기록](../collect-context-review.md) |
-| `list_all` | **재정의 또는 통합** | 단순 경로 나열은 호스트 `Glob`과 중복. frontmatter 메타데이터(`tags`, `category`, `completed`) 필터링 목록으로 특화하거나 `vault_scan` 계열로 통합 |
-| `stats` | **독립 MCP 도구 유지** (`vault_stats`) | Vault 문서 수, 인덱스 상태, 로컬 모델 준비 상태를 구조화된 JSON으로 반환 (`/vault-status` Command 백엔드) |
+| `search` | **독립 MCP 도구 분리 완료** (`vault_search`) | 로컬 BM25(`Indexer`) + LanceDB 벡터 검색 + RRF 융합 (`query`, `limit`). 호스트 도구(`Grep`)가 대체 불가 |
+| `read` | **독립 MCP 도구 분리 완료** (`vault_read`) | 파일명 해석, frontmatter 파싱, 본문(`maxChars`/`offset` 이어 읽기), **backlinks 조회**에 집중 |
+| `collect_context` | **제거함** | 검색과 발췌가 `vault_search`, `vault_read`와 겹쳤습니다. 여러 노트를 종합할 때는 `vault_search` 후 `vault_read`합니다. 근거: [검토 기록](../collect-context-review.md) |
+| `list_all` | **제거함** | 단순 경로 나열은 호스트 `Glob`과 중복. 속성 필터가 필요해지면 `vault_list_properties` 단계에서 설계 |
+| `stats` | **독립 MCP 도구 분리 완료** (`vault_stats`) | Vault 문서 수, 인덱스 상태, 로컬 모델 준비 상태를 구조화된 JSON으로 반환 (`/vault-tidy:status` Command 백엔드) |
 | `index_vault_to_vectordb` | **제거함** | 전체 색인은 타임아웃 위험이 크고 AI가 임의 호출하면 안 되는 운영 작업이라 CLI 서브커맨드(`obsidian-mcp-server reindex`)로 옮김 |
 
-### `vault` 내부에서 제거한 레거시 패턴
-- `<system_directive>` 텍스트 주입을 없앴습니다. `search`는 `search_status` 필드(`src/shared/searchStatus.ts`)로 검색 상태를 반환합니다.
-- 분리된 CLI의 잔재인 `shorthandDescription`을 없앴습니다.
+### 조회 도구 내부에서 제거한 레거시 패턴
+- `<system_directive>` 텍스트 주입을 없앴습니다. `vault_search`는 `search_status` 필드(`src/shared/searchStatus.ts`)로 검색 상태를 반환합니다.
+- 분리된 CLI의 잔재인 `shorthandDescription`과 공용 입력(`compressionMode`, `maxOutputChars`, `excerptLength`, `quiet`) 및 `metrics.ts`를 없앴습니다.
 
 ---
 
@@ -48,8 +48,7 @@ MCP 서버는 **항상 동일하게 동작해야 하는 결정론적 손발과 �
   - `McpServer` 생성과 `ServerLifecycle.runToolCall` 래핑.
 - **정리 완료**:
   - 서버 `instructions`는 다루는 범위(`VAULT_DIR_PATH`)와 최소 정체성만 알립니다. 도구별 사용법은 도구 설명과 Skill/Command가 맡습니다.
-- **고쳐야 할 것**:
-  - **도구 등록 DI 통일(`src/server.ts`)**: 전역 `state` 싱글턴을 쓰는 `tools`(`vault`, `write_property`)와 `VaultToolDeps`를 주입받는 `toolsWithDeps`(`tidy_plan`, `plan_apply`, `plan_undo`)의 이원화를 없애고 전부 `VaultToolDeps` 기반으로 통일합니다. `src/shared/`의 `VectorDB`, `getVaultManager`도 전역 `state`를 읽습니다.
+  - **도구 등록 DI 통일(`src/server.ts`, `src/tools/index.ts`)**: 도구 계층의 전역 `state` 직접 참조를 없애고 모든 도구가 `toolsWithDeps`를 통해 `VaultToolDeps & VaultManagerDeps`를 주입받도록 통일했습니다. (`src/shared/`의 `VectorDB`, `getVaultManager`, `VaultManager`의 전역 설정 참조는 후속 정리 대상)
 - **기동·감시 비용 점검(`src/index.ts`, `src/shared/vault-manager/VaultWatcher.ts`)**:
   - 현재 서버 시작 시 정리 기능만 쓰려 해도 로컬 모델 체크와 `chokidar` 기반 `VaultWatcher`를 무조건 기동합니다.
   - `plan_apply`로 대량 파일을 이동하면 파일마다 `unlink`/`add` 이벤트가 생깁니다. 색인 큐가 같은 파일의 요청을 합쳐 순서대로 처리하므로, 부하를 측정해 문제가 확인되면 배치 동기화를 검토합니다.

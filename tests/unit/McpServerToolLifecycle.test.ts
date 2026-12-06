@@ -36,16 +36,15 @@ vi.mock("@modelcontextprotocol/sdk/server/mcp.js", () => ({
 }));
 
 vi.mock("../../src/tools/index.js", () => ({
-	default: {
-		fakeTool: {
+	toolsWithDeps: [
+		{
 			register(server: RegisterToolReceiver) {
 				server.registerTool("fake", {}, async (input: unknown) => ({
 					content: [{ type: "text", text: JSON.stringify(input) }],
 				}));
 			},
 		},
-	},
-	toolsWithDeps: [],
+	],
 }));
 
 describe("createMcpServer tool lifecycle", () => {
