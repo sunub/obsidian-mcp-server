@@ -1,9 +1,9 @@
 import { readFile, stat } from "node:fs/promises";
-import { join } from "node:path";
 import type { Semaphore } from "@shared/async/semaphore.js";
 import * as LinkExtractor from "@shared/markdown/LinkExtractor.js";
 import * as MatterParser from "@shared/markdown/MatterParser.js";
 import type { DocumentIndex } from "@shared/markdown/types.js";
+import { BacklinkIndex } from "./BacklinkIndex.js";
 import { ChunkBM25Index } from "./keyword-search/index.js";
 
 export interface KeywordSearchHit {
@@ -14,14 +14,16 @@ export interface KeywordSearchHit {
 
 export class Indexer {
 	private documentMap: Map<string, DocumentIndex> = new Map();
-	private backlinkIndex: Map<string, Set<string>> = new Map();
+	private backlinkIndex: BacklinkIndex;
 	private keywordIndex = new ChunkBM25Index();
 
 	public get totalFiles(): number {
 		return this.documentMap.size;
 	}
 
-	private sourceToLinksMap: Map<string, string[]> = new Map();
+	constructor(rootPath = "") {
+		this.backlinkIndex = new BacklinkIndex(rootPath);
+	}
 
 	public async build(
 		filePaths: string[],
@@ -32,8 +34,6 @@ export class Indexer {
 			this.processFile(filePath, ioSemaphore),
 		);
 		await Promise.all(tasks);
-		// 전체 빌드 시에는 한 번만 호출
-		this.rebuildBacklinkIndex();
 	}
 
 	public async upsertFile(
@@ -42,29 +42,11 @@ export class Indexer {
 	): Promise<void> {
 		this.removeFileEntries(filePath);
 		await this.processFile(filePath, ioSemaphore);
-		// 증분 업데이트
-		const doc = this.documentMap.get(filePath);
-		if (doc) {
-			this.updateBacklinksForFile(filePath, doc.documentLinks);
-		}
 	}
 
 	public removeFileEntries(filePath: string): void {
-		const oldLinks = this.sourceToLinksMap.get(filePath) || [];
-		for (const link of oldLinks) {
-			const normalized = this.normalizeLink(link);
-			const sources = this.backlinkIndex.get(normalized);
-			if (sources) {
-				sources.delete(filePath);
-				if (sources.size === 0) {
-					this.backlinkIndex.delete(normalized);
-				}
-			}
-		}
-		this.sourceToLinksMap.delete(filePath);
-
+		this.backlinkIndex.remove(filePath);
 		this.keywordIndex.removeDocument(filePath);
-
 		this.documentMap.delete(filePath);
 	}
 
@@ -92,26 +74,31 @@ export class Indexer {
 		return this.documentMap.get(filePath) || null;
 	}
 
+	public resolvePath(filePath: string): string | null {
+		if (this.documentMap.has(filePath)) {
+			return filePath;
+		}
+		const normalized = filePath.normalize("NFC");
+		for (const indexedPath of this.documentMap.keys()) {
+			if (indexedPath.normalize("NFC") === normalized) {
+				return indexedPath;
+			}
+		}
+		return null;
+	}
+
 	public getAllDocuments(): DocumentIndex[] {
 		return Array.from(this.documentMap.values());
 	}
 
 	public getBacklinks(filePath: string): string[] {
-		const targetName = this.normalizeLink(
-			join(filePath).split(/[/]/).pop() || "",
-		);
-		if (!targetName) {
-			return [];
-		}
-		const backlinks = this.backlinkIndex.get(targetName);
-		return backlinks ? Array.from(backlinks) : [];
+		return this.backlinkIndex.sourcesOf(filePath);
 	}
 
 	public clear(): void {
 		this.documentMap.clear();
 		this.keywordIndex.clear();
 		this.backlinkIndex.clear();
-		this.sourceToLinksMap.clear();
 	}
 
 	private async processFile(
@@ -141,6 +128,7 @@ export class Indexer {
 			};
 
 			this.documentMap.set(filePath, index);
+			this.backlinkIndex.add(filePath, content);
 			this.keywordIndex.addDocument({
 				filePath,
 				title: frontmatter.title ?? "",
@@ -152,28 +140,5 @@ export class Indexer {
 		} finally {
 			ioSemaphore.release();
 		}
-	}
-
-	private updateBacklinksForFile(sourcePath: string, links: string[]): void {
-		this.sourceToLinksMap.set(sourcePath, links);
-		for (const targetLink of links) {
-			const normalizedTarget = this.normalizeLink(targetLink);
-			if (!this.backlinkIndex.has(normalizedTarget)) {
-				this.backlinkIndex.set(normalizedTarget, new Set());
-			}
-			this.backlinkIndex.get(normalizedTarget)?.add(sourcePath);
-		}
-	}
-
-	private rebuildBacklinkIndex(): void {
-		this.backlinkIndex.clear();
-		this.sourceToLinksMap.clear();
-		for (const [sourcePath, sourceDoc] of this.documentMap.entries()) {
-			this.updateBacklinksForFile(sourcePath, sourceDoc.documentLinks);
-		}
-	}
-
-	private normalizeLink(link: string): string {
-		return link.toLowerCase().replace(/\.mdx?$/, "");
 	}
 }

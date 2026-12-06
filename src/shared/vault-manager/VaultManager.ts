@@ -38,6 +38,13 @@ function isPathInside(basePath: string, candidatePath: string): boolean {
 	);
 }
 
+function isSameFile(first: string, second: string): boolean {
+	const options = { throwIfNoEntry: false } as const;
+	const a = statSync(first, options);
+	const b = statSync(second, options);
+	return !!a && !!b && a.dev === b.dev && a.ino === b.ino;
+}
+
 export type { HybridSearchResult };
 
 export class VaultManager {
@@ -57,7 +64,7 @@ export class VaultManager {
 	constructor(vaultPath: string, maxConcurrentIO: number = 10) {
 		this.vaultPath = resolve(vaultPath);
 		this.walker = new DirectoryWalker([".md", ".mdx"]);
-		this.indexer = new Indexer();
+		this.indexer = new Indexer(this.vaultPath);
 		this.ioSemaphore = new Semaphore(maxConcurrentIO);
 		this.dbSemaphore = new Semaphore(1);
 		this.searchBackend = new EmbeddedSearchBackend({
@@ -214,13 +221,14 @@ export class VaultManager {
 	}
 
 	public async upsertDocument(filePath: string): Promise<void> {
-		await this.indexer.upsertFile(filePath, this.ioSemaphore);
+		const targetPath = this.toIndexedPath(filePath);
+		await this.indexer.upsertFile(targetPath, this.ioSemaphore);
 
 		if (!this.isLocalAIReady) {
 			return;
 		}
 
-		this.ragQueue.enqueue(filePath);
+		this.ragQueue.enqueue(targetPath);
 	}
 
 	private async updateRagIndex(filePath: string): Promise<void> {
@@ -269,12 +277,12 @@ export class VaultManager {
 	): Promise<boolean> {
 		const start = Date.now();
 		while (Date.now() - start < timeoutMs) {
-			if (this.indexer.getDocument(fullPath)) {
+			if (this.indexer.resolvePath(fullPath)) {
 				return true;
 			}
 			await new Promise((resolve) => setTimeout(resolve, 100));
 		}
-		return !!this.indexer.getDocument(fullPath);
+		return !!this.indexer.resolvePath(fullPath);
 	}
 
 	public async getDocumentInfo(
@@ -292,17 +300,17 @@ export class VaultManager {
 			return null;
 		}
 
-		// 파일이 존재하지만 아직 인덱싱되지 않았을 수 있으므로 대기
 		if (existsSync(fullPath)) {
 			await this.waitUntilIndexed(fullPath);
 		}
 
-		const index = this.indexer.getDocument(fullPath);
+		const indexedPath = this.indexer.resolvePath(fullPath);
+		const index = indexedPath ? this.indexer.getDocument(indexedPath) : null;
 		if (!index) {
 			return null;
 		}
 
-		const content = await this.getDocumentContent(fullPath);
+		const content = await this.getDocumentContent(index.filePath);
 		if (content === null) {
 			return null;
 		}
@@ -325,7 +333,7 @@ export class VaultManager {
 		}
 
 		if (options.includeBacklinks) {
-			this.addBacklinks(enrichedDoc, fullPath);
+			this.addBacklinks(enrichedDoc, index.filePath);
 		}
 
 		return enrichedDoc;
@@ -391,7 +399,6 @@ export class VaultManager {
 	}
 
 	private parseFilenameToFullPath(filename: string): string {
-		// 절대 경로인 경우, vault 경로 내부인지 검증
 		if (isAbsolute(filename)) {
 			const resolved = resolve(filename);
 			if (this.isPathInsideVault(resolved)) {
@@ -400,7 +407,6 @@ export class VaultManager {
 			return "";
 		}
 
-		// 상대 경로를 resolve하고 Path Traversal 방어
 		const exactPath = resolve(this.vaultPath, filename);
 		if (!this.isPathInsideVault(exactPath)) {
 			return "";
@@ -418,8 +424,15 @@ export class VaultManager {
 		}
 
 		for (const candidate of candidates) {
-			if (this.isPathInsideVault(candidate) && existsSync(candidate)) {
+			if (!this.isPathInsideVault(candidate)) {
+				continue;
+			}
+			if (existsSync(candidate)) {
 				return candidate;
+			}
+			const indexedPath = this.indexer.resolvePath(candidate);
+			if (indexedPath) {
+				return indexedPath;
 			}
 		}
 
@@ -443,6 +456,13 @@ export class VaultManager {
 			}
 		}
 		return "";
+	}
+
+	private toIndexedPath(filePath: string): string {
+		const indexedPath = this.indexer.resolvePath(filePath);
+		return indexedPath && isSameFile(indexedPath, filePath)
+			? indexedPath
+			: filePath;
 	}
 
 	private completeNoteExtension(inputPath: string): string {

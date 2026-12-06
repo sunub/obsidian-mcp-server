@@ -31,27 +31,63 @@ completed: true
 		expect(result.content).toContain("# Body content here");
 	});
 
-	test("frontmatter가 없는 문서는 fallback으로 처리된다", () => {
-		const text = "# Just a heading\n\nSome paragraph text.";
+	test("title이 없으면 파일명을 쓰고 나머지 속성과 본문을 보존한다", () => {
+		const text = `---
+tags:
+  - real-tag
+category: web
+---
+
+Body only.`;
 		const result = parse(DUMMY_FILE, DUMMY_BIRTH, text);
 
-		// title이 필수 필드이므로 catch 블록의 fallback이 실행됩니다.
+		expect(result.frontmatter).toEqual({
+			title: "test-note",
+			tags: ["real-tag"],
+			category: "web",
+		});
+		expect(result.content.trim()).toBe("Body only.");
+	});
+
+	test("타입이 맞지 않는 속성만 버리고 YAML을 본문에 넣지 않는다", () => {
+		const text = `---
+title: 2025
+tags:
+  - kept
+completed: someday
+---
+Body only.`;
+		const result = parse(DUMMY_FILE, DUMMY_BIRTH, text);
+
+		expect(result.frontmatter).toEqual({ title: "test-note", tags: ["kept"] });
+		expect(result.content).toBe("Body only.");
+	});
+
+	test("YAML을 해석할 수 없으면 원문을 본문으로 둔다", () => {
+		const text = "---\ntags: [unclosed\n---\nBody";
+		const result = parse(DUMMY_FILE, DUMMY_BIRTH, text);
+
 		expect(result.frontmatter.title).toBe("test-note");
-		expect(result.frontmatter.tags).toEqual([""]);
 		expect(result.content).toBe(text);
 	});
 
-	test("빈 frontmatter(--- 만 있는 경우)를 fallback으로 처리한다", () => {
+	test("frontmatter가 없는 문서는 파일명만 제목으로 채운다", () => {
+		const text = "# Just a heading\n\nSome paragraph text.";
+		const result = parse(DUMMY_FILE, DUMMY_BIRTH, text);
+
+		expect(result.frontmatter).toEqual({ title: "test-note" });
+		expect(result.content).toBe(text);
+	});
+
+	test("빈 frontmatter(--- 만 있는 경우)는 파일명만 제목으로 채운다", () => {
 		const text = `---
 ---
 
 Content after empty frontmatter.`;
 		const result = parse(DUMMY_FILE, DUMMY_BIRTH, text);
 
-		// title 누락으로 catch 블록 fallback이 실행됩니다.
-		expect(result.frontmatter.title).toBe("test-note");
-		expect(result.frontmatter.tags).toEqual([""]);
-		expect(result.content).toContain("Content after empty frontmatter.");
+		expect(result.frontmatter).toEqual({ title: "test-note" });
+		expect(result.content.trim()).toBe("Content after empty frontmatter.");
 	});
 
 	test("부분적인 frontmatter를 처리한다 (title만 존재)", () => {
@@ -86,7 +122,6 @@ Content`;
 	test("빈 문자열을 처리한다", () => {
 		const result = parse(DUMMY_FILE, DUMMY_BIRTH, "");
 
-		// title 누락으로 catch 블록 fallback이 실행됩니다.
 		expect(result.frontmatter.title).toBe("test-note");
 		expect(result.content).toBe("");
 	});

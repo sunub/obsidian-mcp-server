@@ -232,6 +232,78 @@ describe("Indexer", () => {
 		expect(backlinks[0]).toBe(p2);
 	});
 
+	test.each([
+		["폴더 경로 위키 링크", "[[dir/target]]"],
+		["확장자를 붙인 위키 링크", "[[target.md]]"],
+		["임베드", "![[target]]"],
+		["상대 경로 Markdown 링크", "[x](dir/target.md)"],
+		["제목 앵커가 있는 Markdown 링크", "[x](dir/target.md#part)"],
+	])("getBacklinks()는 %s를 수집한다", async (_name, link) => {
+		await fs.mkdir(path.join(TEST_DIR, "dir"), { recursive: true });
+		const target = await writeDoc("dir/target.md", { title: "T" }, "Body");
+		const source = await writeDoc("source.md", { title: "S" }, link);
+
+		indexer = new Indexer(TEST_DIR);
+		await indexer.build([target, source], sem);
+
+		expect(indexer.getBacklinks(target)).toEqual([source]);
+	});
+
+	test("getBacklinks()는 같은 이름의 노트 중 링크가 가리키는 쪽에만 연결한다", async () => {
+		await fs.mkdir(path.join(TEST_DIR, "a"), { recursive: true });
+		await fs.mkdir(path.join(TEST_DIR, "b"), { recursive: true });
+		const first = await writeDoc("a/same.md", { title: "A" }, "Body");
+		const second = await writeDoc("b/same.md", { title: "B" }, "Body");
+		const source = await writeDoc("source.md", { title: "S" }, "[[b/same]]");
+
+		indexer = new Indexer(TEST_DIR);
+		await indexer.build([first, second, source], sem);
+
+		expect(indexer.getBacklinks(first)).toEqual([]);
+		expect(indexer.getBacklinks(second)).toEqual([source]);
+	});
+
+	test("getBacklinks()는 .mdx 노트를 가리키는 링크를 수집한다", async () => {
+		const target = await writeDoc("page.mdx", { title: "P" }, "Body");
+		const source = await writeDoc("source.md", { title: "S" }, "[[page]]");
+
+		indexer = new Indexer(TEST_DIR);
+		await indexer.build([target, source], sem);
+
+		expect(indexer.getBacklinks(target)).toEqual([source]);
+	});
+
+	test("getBacklinks()는 코드 블록 안의 링크를 세지 않고 중복 링크는 한 번만 센다", async () => {
+		const target = await writeDoc("target.md", { title: "T" }, "Body");
+		const code = await writeDoc("code.md", { title: "C" }, "`[[target]]`");
+		const twice = await writeDoc(
+			"twice.md",
+			{ title: "W" },
+			"[[target]] ![[target]]",
+		);
+
+		indexer = new Indexer(TEST_DIR);
+		await indexer.build([target, code, twice], sem);
+
+		expect(indexer.getBacklinks(target)).toEqual([twice]);
+	});
+
+	test("getBacklinks()는 원본 파일이 수정되거나 삭제되면 갱신된다", async () => {
+		const target = await writeDoc("target.md", { title: "T" }, "Body");
+		const source = await writeDoc("source.md", { title: "S" }, "![[target]]");
+
+		indexer = new Indexer(TEST_DIR);
+		await indexer.build([target, source], sem);
+		await writeDoc("source.md", { title: "S" }, "no link");
+		await indexer.upsertFile(source, sem);
+		expect(indexer.getBacklinks(target)).toEqual([]);
+
+		await writeDoc("source.md", { title: "S" }, "[[target]]");
+		await indexer.upsertFile(source, sem);
+		indexer.removeFileEntries(source);
+		expect(indexer.getBacklinks(target)).toEqual([]);
+	});
+
 	test("getBacklinks()는 백링크가 없으면 빈 배열을 반환한다", async () => {
 		const p1 = await writeDoc(
 			"lonely.md",

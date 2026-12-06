@@ -6,23 +6,25 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import matter from "gray-matter";
 import { afterAll, beforeAll, describe, expect, test, vi } from "vitest";
-import state from "../../src/config.js";
 import { localEmbedder } from "../../src/shared/local-ai/Embedder.js";
+import { VaultManager } from "../../src/shared/vault-manager/VaultManager.js";
 import { register } from "../../src/tools/write_property/index.js";
 
 describe("write_property 도구", () => {
-	const originalVaultPath = state.vaultPath;
 	let vault: string;
 	let client: Client;
 	let server: McpServer;
 
 	beforeAll(async () => {
 		vault = await mkdtemp(join(tmpdir(), "write-property-"));
-		state.vaultPath = vault;
 		vi.spyOn(localEmbedder, "checkModelPresence").mockResolvedValue(false);
+		const manager = new VaultManager(vault);
 
 		server = new McpServer({ name: "test", version: "0.0.0" });
-		register(server);
+		register(server, {
+			vaultRoot: () => vault,
+			getVaultManager: () => manager,
+		});
 		client = new Client({ name: "test-client", version: "0.0.0" });
 		const [clientSide, serverSide] = InMemoryTransport.createLinkedPair();
 		await Promise.all([server.connect(serverSide), client.connect(clientSide)]);
@@ -31,7 +33,6 @@ describe("write_property 도구", () => {
 	afterAll(async () => {
 		await client.close();
 		await server.close();
-		state.vaultPath = originalVaultPath;
 		vi.restoreAllMocks();
 		await rm(vault, { recursive: true, force: true });
 	});

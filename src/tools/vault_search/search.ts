@@ -3,12 +3,10 @@ import type {
 	HybridSearchResult,
 	VaultManager,
 } from "@shared/vault-manager/VaultManager.js";
-import type { ObsidianContentQueryParams } from "../../params.js";
-import { createSnippet } from "../snippet.js";
+import { DEFAULT_SEARCH_LIMIT, type VaultSearchParams } from "./params.js";
+import { createSnippet } from "./snippet.js";
 
-const DEFAULT_LIMIT = 10;
-const READ_HINT =
-	"Read a note with action='read' and filename set to its path.";
+const READ_HINT = "Read a note with vault_read and filename set to its path.";
 
 function jsonResult(payload: unknown): CallToolResult {
 	return {
@@ -34,28 +32,17 @@ function toCandidate(
 	};
 }
 
-export async function searchDocuments(
+export async function searchVaultNotes(
 	vaultManager: VaultManager,
-	params: ObsidianContentQueryParams,
+	params: VaultSearchParams,
 ): Promise<CallToolResult> {
 	await vaultManager.initialize();
-	const query = params.keyword ?? "";
+	const query = params.query;
 
 	const { results, search_status } = await vaultManager.hybridSearch(
 		query,
-		params.limit ?? DEFAULT_LIMIT,
+		params.limit ?? DEFAULT_SEARCH_LIMIT,
 	);
-
-	if (params.quiet) {
-		return jsonResult({
-			found: results.length,
-			search_status,
-			filenames: results.map(
-				(result) =>
-					result.document.filePath.split("/").pop() || result.document.filePath,
-			),
-		});
-	}
 
 	const documents = results.map((result) =>
 		toCandidate(vaultManager, query, result),

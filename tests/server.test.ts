@@ -10,19 +10,16 @@ import createMcpServer from "../src/server";
 import { ServerLifecycle } from "../src/shared/lifecycle/ServerLifecycle";
 import { localEmbedder } from "../src/shared/local-ai/Embedder";
 import { FrontMatterSchema } from "../src/shared/markdown/types";
+import { vaultReadResponseSchema } from "../src/tools/vault_read/params";
+import { SearchSuccessSchema } from "../src/tools/vault_search/params";
 import {
-	type ListAllDocumentsData,
-	listAllDocumentsDataSchema,
-} from "../src/tools/vault/types/list_all.ts";
-import { readSpecificFileDocumentData } from "../src/tools/vault/types/read_specific";
-import { SearchSuccessSchema } from "../src/tools/vault/types/search";
+	type VaultStatsResponse,
+	vaultStatsResponseSchema,
+} from "../src/tools/vault_stats/params";
 import demo_data from "./assets/demo_data";
 
 const TEST_VAULT_PATH = path.join(process.cwd(), "test-vault");
 
-/**
- * 파일 잠금 및 ENOTEMPTY 에러를 방지하기 위한 방어적 삭제 유틸리티
- */
 async function safeRm(targetPath: string) {
 	for (let i = 0; i < 5; i++) {
 		try {
@@ -30,7 +27,6 @@ async function safeRm(targetPath: string) {
 			return;
 		} catch (err: unknown) {
 			if (i === 4) throw err;
-			// 잠시 대기 후 재시도 (LanceDB 잠금 해제 시간 고려)
 			await new Promise((resolve) => setTimeout(resolve, 200));
 		}
 	}
@@ -53,23 +49,20 @@ async function parseAndValidateResponse<T extends ZodSchema>(
 	return parsed.data;
 }
 
-/**
- * 벡터 인덱싱이 완료될 때까지 대기하는 헬퍼
- */
 async function waitForIndexing(mcpClient: Client, expectedCount: number) {
 	const maxRetries = 20;
 	for (let i = 0; i < maxRetries; i++) {
 		const response = await mcpClient.callTool({
-			name: "vault",
-			arguments: { action: "list_all" },
+			name: "vault_stats",
+			arguments: {},
 		});
 
 		const data = (await parseAndValidateResponse(
 			response,
-			listAllDocumentsDataSchema,
-		)) as ListAllDocumentsData;
+			vaultStatsResponseSchema,
+		)) as VaultStatsResponse;
 
-		if (data.vault_overview.total_documents === expectedCount) {
+		if (data.totalFiles === expectedCount) {
 			return data;
 		}
 		await new Promise((resolve) => setTimeout(resolve, 200));
@@ -84,11 +77,9 @@ describe("Obsidian MCP Server E2E Tests", () => {
 	let embeddedServer: ReturnType<typeof createMcpServer> | null = null;
 
 	beforeAll(async () => {
-		// 1. 깨끗한 테스트 환경 조성
 		await safeRm(TEST_VAULT_PATH);
 		await fs.mkdir(TEST_VAULT_PATH, { recursive: true });
 
-		// 2. 테스트 데이터 생성
 		for (const { title, tags, content } of demo_data) {
 			const tagsYaml = tags.map((tag) => `  - ${tag}`).join("\n");
 			const frontmatter = `---\ntitle: ${title}\ntags:\n${tagsYaml}\n---\n\n`;
@@ -99,7 +90,6 @@ describe("Obsidian MCP Server E2E Tests", () => {
 			);
 		}
 
-		// 3. 서버 시작 (In-Memory 방식이 테스트 격리에 더 유리함)
 		mcpClient = new Client({ name: "test-client", version: "1.0.0" });
 		const [clientTransport, serverTransport] =
 			InMemoryTransport.createLinkedPair();
@@ -121,68 +111,67 @@ describe("Obsidian MCP Server E2E Tests", () => {
 		await safeRm(TEST_VAULT_PATH);
 	});
 
-	test("서버에 등록된 모든 도구 목록을 가져올 수 있다", async () => {
+	test("서버에 등록된 모든 도구 목록이 확정된 구성과 정확히 일치한다", async () => {
 		const toolsResult = await mcpClient.listTools();
-		const toolNames = toolsResult.tools.map((tool) => tool.name);
-		const expectedTools = [
-			"vault",
-			"write_property",
-			"tidy_plan",
+		const toolNames = toolsResult.tools.map((tool) => tool.name).sort();
+
+		expect(toolNames).toEqual([
 			"plan_apply",
 			"plan_undo",
-		];
-
-		expect(toolNames).toEqual(expect.arrayContaining(expectedTools));
-		expect(toolNames).not.toContain("organize_attachments");
+			"tidy_plan",
+			"vault_read",
+			"vault_search",
+			"vault_stats",
+			"write_property",
+		]);
 	});
 
-	describe("Read-only Actions", () => {
-		test("vault: read - 문서를 정확히 읽어온다", async () => {
-			const filename = "Getting Started with Obsidian MCP Server.md";
+	describe("Read-only Tools", () => {
+		test("vault_stats - Vault 통계를 반환한다", async () => {
 			const response = await mcpClient.callTool({
-				name: "vault",
-				arguments: { action: "read", filename },
+				name: "vault_stats",
+				arguments: {},
 			});
 
 			const data = await parseAndValidateResponse(
 				response,
-				readSpecificFileDocumentData,
-			);
-			const frontmatter = FrontMatterSchema.parse(data.frontmatter);
-
-			expect(frontmatter.title).toBe(filename.replace(".md", ""));
-			expect(data.content.length).toBeGreaterThan(0);
-		});
-
-		test("vault: list_all - 모든 문서 목록을 반환한다", async () => {
-			const response = await mcpClient.callTool({
-				name: "vault",
-				arguments: { action: "list_all" },
-			});
-
-			const data = await parseAndValidateResponse(
-				response,
-				listAllDocumentsDataSchema,
+				vaultStatsResponseSchema,
 			);
 
-			expect(data.vault_overview.total_documents).toBe(demo_data.length);
-			expect(data.documents.length).toBe(demo_data.length);
+			expect(data.totalFiles).toBe(demo_data.length);
+			expect(data.isInitialized).toBe(true);
 		});
 
-		test("vault: search - 키워드 기반 검색이 작동한다", async () => {
+		test("vault_search 후 반환된 path로 vault_read가 문서를 읽는다", async () => {
 			const query = "Getting Started with Obsidian MCP Server";
-			const response = await mcpClient.callTool({
-				name: "vault",
-				arguments: { action: "search", keyword: query },
+			const searchResponse = await mcpClient.callTool({
+				name: "vault_search",
+				arguments: { query },
 			});
 
-			const data = await parseAndValidateResponse(
-				response,
+			const searchData = await parseAndValidateResponse(
+				searchResponse,
 				SearchSuccessSchema,
 			);
 
-			expect(data.found).toBeGreaterThan(0);
-			expect(data.documents[0].path).toBe(`${query}.md`);
+			expect(searchData.found).toBeGreaterThan(0);
+			const matchedPath = searchData.documents[0]?.path ?? "";
+			expect(matchedPath).toBe(`${query}.md`);
+
+			const readResponse = await mcpClient.callTool({
+				name: "vault_read",
+				arguments: { filename: matchedPath },
+			});
+
+			const readData = await parseAndValidateResponse(
+				readResponse,
+				vaultReadResponseSchema,
+			);
+			const frontmatter = FrontMatterSchema.parse(readData.frontmatter);
+
+			expect(readData.path).toBe(matchedPath);
+			expect(frontmatter.title).toBe(query);
+			expect(readData.content.length).toBeGreaterThan(0);
 		}, 15000);
 	});
 });
