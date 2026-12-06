@@ -347,8 +347,8 @@ export class VaultManager {
 		fullPath: string,
 		frontmatter: Record<string, unknown>,
 	): Promise<void> {
-		const resolvedPath = await this.resolvePathForWrite(
-			this.completeNoteExtension(fullPath),
+		const resolvedPath = this.toIndexedPath(
+			await this.resolvePathForWrite(this.completeNoteExtension(fullPath)),
 		);
 
 		await this.ioSemaphore.acquire();
@@ -366,7 +366,9 @@ export class VaultManager {
 		fullPath: string,
 		content: string,
 	): Promise<void> {
-		const resolvedPath = await this.resolvePathForWrite(fullPath);
+		const resolvedPath = this.toIndexedPath(
+			await this.resolvePathForWrite(fullPath),
+		);
 
 		await this.ioSemaphore.acquire();
 		try {
@@ -460,7 +462,10 @@ export class VaultManager {
 
 	private toIndexedPath(filePath: string): string {
 		const indexedPath = this.indexer.resolvePath(filePath);
-		return indexedPath && isSameFile(indexedPath, filePath)
+		if (!indexedPath) {
+			return filePath;
+		}
+		return !existsSync(filePath) || isSameFile(indexedPath, filePath)
 			? indexedPath
 			: filePath;
 	}
