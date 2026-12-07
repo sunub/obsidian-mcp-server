@@ -17,6 +17,7 @@ import {
 	type VaultSnapshot,
 } from "@shared/vault-ops/index.js";
 import { planAttachments } from "./planners/attachments.js";
+import { planDailyNotes } from "./planners/daily-notes.js";
 import { planDuplicates } from "./planners/duplicates.js";
 import { planEmptyFolders } from "./planners/empty-folders.js";
 import { planUntitled } from "./planners/untitled.js";
@@ -27,6 +28,7 @@ export const PLANNER_NAMES = [
 	"untitled",
 	"attachments",
 	"emptyFolders",
+	"dailyNotes",
 ] as const;
 
 export type PlannerName = (typeof PLANNER_NAMES)[number];
@@ -36,6 +38,7 @@ const PLANNERS: Record<PlannerName, Planner> = {
 	untitled: planUntitled,
 	attachments: planAttachments,
 	emptyFolders: planEmptyFolders,
+	dailyNotes: planDailyNotes,
 };
 
 export class TidyInputError extends Error {}

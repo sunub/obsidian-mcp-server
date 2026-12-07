@@ -13,7 +13,7 @@ export const tidyPlanParamsSchema = z
 			.array(z.enum(PLANNER_NAMES))
 			.optional()
 			.describe(
-				"Which checks to run. Defaults to all: duplicates, untitled, attachments, emptyFolders.",
+				"Which checks to run. Defaults to all: duplicates, untitled, attachments, emptyFolders, dailyNotes.",
 			),
 		attachmentsFolderName: z
 			.string()

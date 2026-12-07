@@ -22,7 +22,8 @@ export const annotations: ToolAnnotations = {
 
 export const description = `
   Scans the Obsidian vault and builds a tidy plan for duplicate files, empty
-  untitled notes, scattered attachments, and empty folders.
+  untitled notes, scattered attachments, empty folders, and daily_note notes that
+  belong in daily_note/YYYY/MM/.
 
   Does not modify any vault file. Saves the plan under .vault-tidy and returns
   a preview with planId, tiered operations (bulk, per_item, report), and
